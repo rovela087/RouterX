@@ -1,0 +1,31 @@
+name: routerx
+description: RouterX Android router administration companion app.
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  url_launcher: ^6.3.2
+  shared_preferences: ^2.5.3
+  network_info_plus: ^6.1.3
+  webview_flutter: ^4.10.0
+  webview_flutter_android: 4.8.0
+  wifi_scan: ^0.4.1+3
+  permission_handler: ^12.0.1
+  flutter_svg: ^2.0.17
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/routerx-logo.svg
+    - assets/routerx-icon.svg
+    - assets/profile_photo.jpg

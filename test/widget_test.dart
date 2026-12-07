@@ -1,0 +1,26 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:routerx/main.dart';
+
+void main() {
+  testWidgets('RouterX dashboard renders the router connection section', (tester) async {
+    await tester.pumpWidget(const RouterXApp(enableLivePingMonitor: false));
+    // Let the dashboard's 4-second connectivity timeout complete under FakeAsync.
+    await tester.pump(const Duration(seconds: 5));
+
+    expect(find.text('RouterX'), findsOneWidget);
+    expect(find.text('ROUTER CONNECTION'), findsOneWidget);
+  });
+
+  testWidgets('Speed tab opens the advanced speed test screen', (tester) async {
+    await tester.pumpWidget(const RouterXApp(enableLivePingMonitor: false));
+    // Complete the dashboard connectivity timeout before navigating away.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.tap(find.text('Speed'));
+    // The app has an indeterminate progress animation; avoid pumpAndSettle.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('INTERNET SPEED TEST'), findsOneWidget);
+    expect(find.text('Start speed test'), findsOneWidget);
+  });
+}

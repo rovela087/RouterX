@@ -1,0 +1,229 @@
+# Manual rebuild trigger: regenerate the release APK without changing app code.
+name: Build RouterX APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android platform files
+        run: flutter create --platforms=android --org com.routerx.app .
+
+      - name: Generate RouterX launcher icon assets
+        run: |
+          python3 -m pip install --quiet CairoSVG
+          mkdir -p android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-hdpi android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi
+          python3 - <<'PY'
+          import cairosvg
+          from pathlib import Path
+          sizes = {'mdpi':48,'hdpi':72,'xhdpi':96,'xxhdpi':144,'xxxhdpi':192}
+          source = Path('assets/routerx-icon.svg').read_bytes()
+          # Remove Flutter's default adaptive icon so Android uses these branded mipmap PNGs.
+          Path('android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml').unlink(missing_ok=True)
+          for density, size in sizes.items():
+              data = cairosvg.svg2png(bytestring=source, output_width=size, output_height=size)
+              Path(f'android/app/src/main/res/mipmap-{density}/ic_launcher.png').write_bytes(data)
+          PY
+
+      - name: Set Android app display name to RouterX
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path('android/app/src/main/AndroidManifest.xml')
+          s = p.read_text()
+          s, count = re.subn(r'android:label="[^"]*"', 'android:label="RouterX"', s, count=1)
+          if 'android:icon=' not in s:
+              s = s.replace('<application', '<application android:icon="@mipmap/ic_launcher"', 1)
+          if count == 0:
+              s = s.replace('<application', '<application android:label="RouterX"', 1)
+          p.write_text(s)
+          print('Launcher app label set to RouterX')
+          PY
+
+      - name: Register native Wi-Fi Settings shortcut
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          candidates = list(Path('android/app/src/main/kotlin').rglob('MainActivity.kt'))
+          if not candidates:
+              raise SystemExit('Generated Flutter MainActivity.kt not found')
+          activity = candidates[0]
+          source = activity.read_text()
+          match = re.search(r'^package\s+([\w.]+)', source, re.MULTILINE)
+          if not match:
+              raise SystemExit(f'Could not read Kotlin package from {activity}')
+          package = match.group(1)
+          activity.write_text('''package __PACKAGE__
+
+          import android.content.Intent
+          import android.net.ConnectivityManager
+          import android.net.NetworkCapabilities
+          import android.provider.Settings
+          import io.flutter.embedding.android.FlutterActivity
+          import io.flutter.embedding.engine.FlutterEngine
+          import io.flutter.plugin.common.MethodChannel
+
+          class MainActivity : FlutterActivity() {
+              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+                  super.configureFlutterEngine(flutterEngine)
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "routerx/settings")
+                      .setMethodCallHandler { call, result ->
+                          when (call.method) {
+                              "openWifiSettings" -> {
+                                  try {
+                                      startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+                                      result.success(true)
+                                  } catch (error: Exception) {
+                                      result.error("WIFI_SETTINGS_ERROR", error.message, null)
+                                  }
+                              }
+                              "isWifiConnected" -> {
+                                  val manager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+                                  result.success(manager.allNetworks.any { network ->
+                                      manager.getNetworkCapabilities(network)
+                                          ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+                                  })
+                              }
+                              "bindToWifi" -> {
+                                  val manager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+                                  val wifiNetwork = manager.allNetworks.firstOrNull { network ->
+                                      manager.getNetworkCapabilities(network)
+                                          ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+                                  }
+                                  result.success(wifiNetwork != null && manager.bindProcessToNetwork(wifiNetwork))
+                              }
+                              "unbindWifi" -> {
+                                  val manager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+                                  result.success(manager.bindProcessToNetwork(null))
+                              }
+                              "getWifiSignalRssi" -> {
+                                   try {
+                                       val wifiManager = applicationContext.getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager
+                                       val rssi = wifiManager.connectionInfo.rssi
+                                       result.success(if (rssi in -126..0) rssi else null)
+                                   } catch (_: Throwable) {
+                                       result.success(null)
+                                   }
+                               }
+                              else -> result.notImplemented()
+                          }
+                      }
+              }
+          }
+          '''.replace('__PACKAGE__', package))
+          print(f'Registered Wi-Fi Settings channel in {activity} (package {package})')
+          PY
+
+      - name: Work around Android Lint release-task crash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          groovy = Path('android/build.gradle')
+          kotlin = Path('android/build.gradle.kts')
+          p = groovy if groovy.exists() else kotlin
+          if not p.exists():
+              raise SystemExit('Android Gradle build file not found')
+          s = p.read_text()
+          if p.suffix == '.kts':
+              s += """
+          
+          // Work around an Android Lint crash in the hosted toolchain.
+          subprojects {
+              tasks.configureEach {
+                  if (name.startsWith("lintVital")) {
+                      enabled = false
+                  }
+              }
+          }
+          """
+          else:
+              s += """
+          
+          // Work around an Android Lint crash in the hosted toolchain.
+          subprojects {
+              tasks.configureEach {
+                  if (name.startsWith('lintVital')) {
+                      enabled = false
+                  }
+              }
+          }
+          """
+          p.write_text(s)
+          PY
+
+      - name: Allow local router pages in WebView
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('android/app/src/main/AndroidManifest.xml')
+          s = p.read_text()
+          permissions = [
+              '    <uses-permission android:name="android.permission.INTERNET" />',
+              '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />',
+              '    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />',
+              '    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />',
+              '    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
+              '    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />',
+              '    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" />',
+          ]
+          for permission in permissions:
+              if permission not in s:
+                  s = s.replace('<application', permission + '\n    <application', 1)
+          if 'android:usesCleartextTraffic=' not in s:
+              s = s.replace('<application', '<application android:usesCleartextTraffic="true"', 1)
+          p.write_text(s)
+          print(s)
+          PY
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Run tests
+        run: flutter test
+
+      - name: Build one APK for ARM64 and ARMv7 phones
+        run: flutter build apk --release --target-platform android-arm,android-arm64
+
+      - name: Report APK size
+        run: |
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          test -f "$apk"
+          size=$(du -h "$apk" | cut -f1)
+          echo "### RouterX Android APK" >> "$GITHUB_STEP_SUMMARY"
+          echo "- app-release.apk (ARM64 + ARMv7): $size" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload universal ARM APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: RouterX-Android-APK
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
