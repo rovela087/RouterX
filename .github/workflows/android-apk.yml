@@ -1,4 +1,5 @@
 # Automatically build RouterX whenever code is pushed to main; keep manual rebuild available too.
+# This commit also verifies the push-triggered build path.
 name: Build RouterX APK
 
 on:
