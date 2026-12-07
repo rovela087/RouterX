@@ -1294,7 +1294,7 @@ class _BdixTestPageState extends State<BdixTestPage> {
   String? _error;
   int _loadSequence = 0;
 
-  static const List<Uri> _testUris = [
+  static final List<Uri> _testUris = [
     Uri.parse('https://bdix.app/tools/bdix-speed-test'),
     Uri.parse('https://bdix.app/tools/bdix-tester'),
   ];
