@@ -697,7 +697,6 @@ class _HomePageState extends State<HomePage> {
               ],
             ),
           ),
-          const _DeveloperFooter(),
         ],
       ),
       bottomNavigationBar: Container(
@@ -1082,7 +1081,6 @@ class _SettingsPageState extends State<SettingsPage> {
       children: const [
         Text('RouterX brings router administration and internet speed testing into one simple app.'),
         SizedBox(height: 8),
-        Text('Developed By Alif Sheikh'),
       ],
     );
   }
@@ -1250,9 +1248,6 @@ class _SettingsPageState extends State<SettingsPage> {
             ]),
           ),
           const SizedBox(height: 24),
-          Center(child: Text('RouterX  ·  Developed By Alif Sheikh', style: TextStyle(
-            fontSize: 11, fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ))),
         ],
       ),
     );
@@ -1416,49 +1411,12 @@ class ContactProfilePage extends StatelessWidget {
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-              child: Text(
-                'RouterX · Developed By Alif Sheikh',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: .25,
-                  color: muted,
-                ),
-              ),
-            ),
           ],
         ),
       ),
     );
   }
 }
-
-class _DeveloperFooter extends StatelessWidget {
-  const _DeveloperFooter();
-
-  @override
-  Widget build(BuildContext context) => SafeArea(
-    top: false,
-    child: SizedBox(
-      height: 32,
-      child: Center(
-        child: Text(
-          'Developed By Alif Sheikh',
-          style: TextStyle(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-            fontSize: 10,
-            fontWeight: FontWeight.w600,
-            letterSpacing: .35,
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
 
 class SpeedTestPage extends StatefulWidget {
   const SpeedTestPage({super.key});
@@ -2623,7 +2581,23 @@ class _EmbeddedRouterPageState extends State<EmbeddedRouterPage> {
             ),
           ],
         ),
-        bottomNavigationBar: const _DeveloperFooter(),
+        bottomNavigationBar: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 32,
+            child: Center(
+              child: Text(
+                'RouterX',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: .4,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ),
+        ),
         body: Column(
           children: [
             if (_loading) const LinearProgressIndicator(minHeight: 2),
