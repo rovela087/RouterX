@@ -279,17 +279,26 @@ jobs:
       - name: Build one APK for ARM64 and ARMv7 phones
         run: flutter build apk --release --target-platform android-arm,android-arm64
 
-      - name: Report APK size
+      - name: Rename APK and create RouterX ZIP
         run: |
-          apk=build/app/outputs/flutter-apk/app-release.apk
-          test -f "$apk"
-          size=$(du -h "$apk" | cut -f1)
-          echo "### RouterX Android APK" >> "$GITHUB_STEP_SUMMARY"
-          echo "- app-release.apk (ARM64 + ARMv7): $size" | tee -a "$GITHUB_STEP_SUMMARY"
+          output=build/app/outputs/flutter-apk
+          test -f "$output/app-release.apk"
+          cp "$output/app-release.apk" "$output/RouterX.apk"
+          cd "$output"
+          zip -j RouterX.zip RouterX.apk
+          test -f RouterX.apk
+          test -f RouterX.zip
+          apk_size=$(du -h RouterX.apk | cut -f1)
+          zip_size=$(du -h RouterX.zip | cut -f1)
+          echo "### RouterX Android files" >> "$GITHUB_STEP_SUMMARY"
+          echo "- RouterX.apk (ARM64 + ARMv7): $apk_size" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "- RouterX.zip: $zip_size" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload universal ARM APK
+      - name: Upload RouterX APK and ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: RouterX-Android-APK
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: RouterX-Android-Files
+          path: |
+            build/app/outputs/flutter-apk/RouterX.apk
+            build/app/outputs/flutter-apk/RouterX.zip
           if-no-files-found: error
