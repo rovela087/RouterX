@@ -1,7 +1,10 @@
-# Manual rebuild trigger: regenerate the release APK without changing app code.
+# Automatically build RouterX whenever code is pushed to main; keep manual rebuild available too.
 name: Build RouterX APK
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
