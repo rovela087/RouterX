@@ -1436,6 +1436,7 @@ class _SpeedTestPageState extends State<SpeedTestPage> {
   String _liveMetricLabel = 'Download';
   String? _ispName;
   String? _publicIp;
+  DateTime? _testCompletedAt;
 
   @override
   void initState() {
@@ -1483,6 +1484,9 @@ class _SpeedTestPageState extends State<SpeedTestPage> {
   String _latencyMethod = 'ICMP Ping';
 
   Future<int?> _icmpPingOnce(String host) async {
+    // Android does not provide a dependable way to launch the system ping
+    // binary from a Flutter app. Use the explicitly labelled TCP fallback.
+    if (Platform.isAndroid) return null;
     try {
       final result = await Process.run(
         'ping',
@@ -1495,7 +1499,7 @@ class _SpeedTestPageState extends State<SpeedTestPage> {
         return double.tryParse(match.group(1)!)?.round();
       }
     } catch (_) {
-      // Some Android builds restrict launching the system ping binary.
+      // Fall back to TCP connect timing when ICMP is unavailable.
     }
     return null;
   }
@@ -1797,6 +1801,7 @@ class _SpeedTestPageState extends State<SpeedTestPage> {
       _liveSpeedMbps = 0;
       _transferProgress = 0;
       _liveMetricLabel = 'Download';
+      _testCompletedAt = null;
     });
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15)
@@ -1843,6 +1848,7 @@ class _SpeedTestPageState extends State<SpeedTestPage> {
           _liveSpeedMbps = 0;
           _transferProgress = 0;
           _stage = 'Test complete';
+          _testCompletedAt = DateTime.now();
         });
       }
     } on _SpeedTestCancelled {
@@ -2045,6 +2051,32 @@ class _SpeedTestPageState extends State<SpeedTestPage> {
                       Expanded(child: _speedMetric('UPLOAD', _uploadMbps?.toStringAsFixed(2) ?? '—',
                         'Mbps', Icons.upload_rounded, const Color(0xFF3987B8))),
                     ]),
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                      decoration: BoxDecoration(
+                        color: dark ? const Color(0xFF202B25) : const Color(0xFFF7FAF8),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: theme.dividerColor),
+                      ),
+                      child: Column(children: [
+                        _testInfoRow(Icons.dns_rounded, 'Test server',
+                          _server ?? (_testing ? 'Detecting server...' : 'Cloudflare network')),
+                        const SizedBox(height: 8),
+                        Divider(height: 1, color: theme.dividerColor),
+                        const SizedBox(height: 8),
+                        _testInfoRow(Icons.network_check_rounded, 'Latency method',
+                          _latencyMethod),
+                        if (_testCompletedAt != null) ...[
+                          const SizedBox(height: 8),
+                          Divider(height: 1, color: theme.dividerColor),
+                          const SizedBox(height: 8),
+                          _testInfoRow(Icons.schedule_rounded, 'Last test',
+                            _testCompletedAt!.toLocal().toString().substring(0, 16)),
+                        ],
+                      ]),
+                    ),
                     const SizedBox(height: 14),
                     Container(
                       width: double.infinity,
@@ -2121,6 +2153,23 @@ class _SpeedTestPageState extends State<SpeedTestPage> {
         ),
       ),
     );
+  }
+
+  Widget _testInfoRow(IconData icon, String label, String value) {
+    final theme = Theme.of(context);
+    return Row(children: [
+      Icon(icon, size: 15, color: theme.colorScheme.primary),
+      const SizedBox(width: 8),
+      Expanded(child: Text(label, style: TextStyle(
+        fontSize: 10, fontWeight: FontWeight.w700,
+        color: theme.colorScheme.onSurfaceVariant,
+      ))),
+      const SizedBox(width: 8),
+      Flexible(child: Text(value, textAlign: TextAlign.end,
+        maxLines: 2, overflow: TextOverflow.ellipsis,
+        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800,
+          color: theme.colorScheme.onSurface))),
+    ]);
   }
 
   Widget _speedMetric(String label, String value, String unit, IconData icon, Color accent) {
