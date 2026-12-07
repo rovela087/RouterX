@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: routerx-main-build
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build Android APK
