@@ -115,6 +115,7 @@ class _HomePageState extends State<HomePage> {
   bool _hasWifiConnection = false;
   String? _connectedSsid;
   bool _autoOpenAttempted = false;
+  bool _wifiPermissionPrompted = false;
   int _selectedTab = 0;
   Timer? _homeRefreshTimer;
   bool? _internetAvailable;
@@ -343,14 +344,27 @@ class _HomePageState extends State<HomePage> {
         if (showMessage) _showMessage('No Wi-Fi router detected. Connect to Wi-Fi and try again.');
         return;
       }
+      // Android requires a runtime permission before exposing the connected SSID.
+      var canReadSsid = false;
+      if (!_wifiPermissionPrompted) {
+        _wifiPermissionPrompted = true;
+        try {
+          canReadSsid = await const MethodChannel('routerx/settings')
+              .invokeMethod<bool>('requestWifiPermissions') ?? false;
+        } catch (_) {
+          canReadSsid = false;
+        }
+      }
       // A Wi-Fi gateway is the local router. Internet access is not required.
       final info = NetworkInfo();
       final gateway = await info.getWifiGatewayIP();
       String? ssid;
-      try {
-        ssid = await info.getWifiName();
-      } catch (_) {
-        // SSID access can be restricted while the gateway remains available.
+      if (canReadSsid) {
+        try {
+          ssid = await info.getWifiName();
+        } catch (_) {
+          // SSID can still be hidden by Android if Location Services are disabled.
+        }
       }
       if (!mounted) return;
       if (gateway == null || gateway.trim().isEmpty) {
@@ -2436,32 +2450,54 @@ class _EmbeddedRouterPageState extends State<EmbeddedRouterPage> {
       (() => {
         const username = USERNAME_VALUE;
         const password = PASSWORD_VALUE;
-        const fields = Array.from(document.querySelectorAll('input'));
-        const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
-        const userField = fields.find(el => visible(el) && !el.disabled &&
-          (el.type === 'email' || el.type === 'text' || el.autocomplete === 'username' ||
-           /user|login|email|account/i.test((el.name || '') + ' ' + (el.id || '') + ' ' + (el.placeholder || ''))));
-        const passField = fields.find(el => visible(el) && !el.disabled &&
-          (el.type === 'password' || el.autocomplete === 'current-password'));
+        const docs = [document];
+        for (const frame of Array.from(document.querySelectorAll('iframe'))) {
+          try { if (frame.contentDocument) docs.push(frame.contentDocument); } catch (_) {}
+        }
+        const visible = el => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
         const setValue = (el, value) => {
-          if (!el || !value) return;
-          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-          setter.call(el, value);
-          el.dispatchEvent(new Event('input', {bubbles:true}));
-          el.dispatchEvent(new Event('change', {bubbles:true}));
+          if (!el || !value) return false;
+          const win = el.ownerDocument.defaultView;
+          const descriptor = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value');
+          if (descriptor && descriptor.set) descriptor.set.call(el, value);
+          else el.value = value;
+          el.dispatchEvent(new win.Event('input', {bubbles:true}));
+          el.dispatchEvent(new win.Event('change', {bubbles:true}));
+          el.dispatchEvent(new win.Event('blur', {bubbles:true}));
+          return true;
         };
-        setValue(userField, username);
-        setValue(passField, password);
-        return !!(userField || passField);
+        let filled = false;
+        for (const doc of docs) {
+          const inputs = Array.from(doc.querySelectorAll('input')).filter(el =>
+            visible(el) && !el.disabled && !el.readOnly);
+          const pass = inputs.find(el => el.type.toLowerCase() === 'password' ||
+            el.autocomplete === 'current-password');
+          const user = inputs.find(el => /user|login|email|account|name/i.test(
+            [el.name, el.id, el.placeholder, el.getAttribute('aria-label'), el.autocomplete].join(' ')) &&
+            el.type.toLowerCase() !== 'password') ||
+            inputs.find(el => ['text','email','tel'].includes(el.type.toLowerCase())) ||
+            inputs.find(el => !['hidden','password','submit','button','checkbox','radio','search'].includes(el.type.toLowerCase()));
+          if (username && user) filled = setValue(user, username) || filled;
+          if (password && pass) filled = setValue(pass, password) || filled;
+        }
+        return filled;
       })();
     """;
     final safeScript = script
         .replaceFirst('USERNAME_VALUE', username)
         .replaceFirst('PASSWORD_VALUE', password);
-    try {
-      await _controller.runJavaScript(safeScript);
-    } catch (_) {
-      // Some router login pages block script access; credentials remain saved.
+    // Many router interfaces render the login form asynchronously after the
+    // document load event. Retry briefly so dynamic forms can receive values.
+    for (var attempt = 0; attempt < 10; attempt++) {
+      if (!mounted) return;
+      try {
+        final result = await _controller.runJavaScriptReturningResult(safeScript);
+        final filled = result.toString().toLowerCase().contains('true');
+        if (filled) return;
+      } catch (_) {
+        // A router may use a protected frame or a non-standard login page.
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 500));
     }
   }
 
