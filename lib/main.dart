@@ -112,6 +112,7 @@ class _HomePageState extends State<HomePage> {
   String? _connectedSsid;
   bool _autoOpenAttempted = false;
   int _selectedTab = 0;
+  bool _bdixPageVisited = false;
   Timer? _homeRefreshTimer;
   bool? _internetAvailable;
   bool _refreshingHomeStatus = false;
@@ -123,7 +124,11 @@ class _HomePageState extends State<HomePage> {
   DateTime? _lastNetworkCheck;
 
   void _selectTab(int index) {
-    if (mounted) setState(() => _selectedTab = index);
+    if (!mounted) return;
+    setState(() {
+      _selectedTab = index;
+      if (index == 2) _bdixPageVisited = true;
+    });
   }
 
   @override
@@ -648,7 +653,7 @@ class _HomePageState extends State<HomePage> {
             ),
           ),
           const SpeedTestPage(),
-          const BdixTestPage(),
+          _bdixPageVisited ? const BdixTestPage() : const SizedBox.shrink(),
           const SettingsPage(),
               ],
             ),
