@@ -9,10 +9,11 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-const FlutterSecureStorage _credentialStorage = FlutterSecureStorage();
 import 'package:network_info_plus/network_info_plus.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+
+const FlutterSecureStorage _credentialStorage = FlutterSecureStorage();
 
 void main() => runApp(const RouterXApp());
 
