@@ -648,6 +648,7 @@ class _HomePageState extends State<HomePage> {
             ),
           ),
           const SpeedTestPage(),
+          const BdixTestPage(),
           const SettingsPage(),
               ],
             ),
@@ -695,6 +696,11 @@ class _HomePageState extends State<HomePage> {
               icon: Icon(Icons.speed_outlined, size: 22),
               selectedIcon: Icon(Icons.speed_rounded, size: 23),
               label: 'Speed Test',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.speed_outlined, size: 22),
+              selectedIcon: Icon(Icons.speed_rounded, size: 23),
+              label: 'BDIX Test',
             ),
             NavigationDestination(
               icon: Icon(Icons.settings_outlined, size: 22),
@@ -1265,6 +1271,139 @@ class _DeveloperFooter extends StatelessWidget {
       ),
     ),
   );
+}
+
+
+class BdixTestPage extends StatefulWidget {
+  const BdixTestPage({super.key});
+
+  @override
+  State<BdixTestPage> createState() => _BdixTestPageState();
+}
+
+class _BdixTestPageState extends State<BdixTestPage> {
+  late final WebViewController _controller;
+  bool _loading = true;
+  String? _error;
+
+  static final Uri _testUri = Uri.parse('https://bdix.app/tools/bdix-speed-test');
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(ThemeData.light().scaffoldBackgroundColor)
+      ..setNavigationDelegate(NavigationDelegate(
+        onPageStarted: (_) {
+          if (!mounted) return;
+          setState(() {
+            _loading = true;
+            _error = null;
+          });
+        },
+        onPageFinished: (_) {
+          if (mounted) setState(() => _loading = false);
+        },
+        onWebResourceError: (error) {
+          if (error.isForMainFrame != true || !mounted) return;
+          setState(() {
+            _loading = false;
+            _error = 'BDIX test page could not load. Check your internet connection and retry.';
+          });
+        },
+      ))
+      ..loadRequest(_testUri);
+  }
+
+  Future<void> _reload() async {
+    if (!mounted) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    await _controller.loadRequest(_testUri);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SafeArea(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surface,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: theme.dividerColor),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF2E6C9),
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: const Icon(Icons.hub_rounded, color: Color(0xFF9B741F)),
+                  ),
+                  const SizedBox(width: 11),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('BDIX SPEED TEST', style: TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w900, letterSpacing: .6,
+                        )),
+                        SizedBox(height: 3),
+                        Text('Measures download speed and latency to a BDIX test server.',
+                          style: TextStyle(fontSize: 11, color: Color(0xFF858078))),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Reload BDIX test',
+                    onPressed: _reload,
+                    icon: const Icon(Icons.refresh_rounded),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_loading) const LinearProgressIndicator(minHeight: 2),
+          if (_error != null)
+            Expanded(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.cloud_off_rounded, size: 42, color: Color(0xFFB66B58)),
+                      const SizedBox(height: 12),
+                      Text(_error!, textAlign: TextAlign.center),
+                      const SizedBox(height: 12),
+                      FilledButton.icon(
+                        onPressed: _reload,
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: const Text('Retry'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            )
+          else
+            Expanded(child: WebViewWidget(controller: _controller)),
+        ],
+      ),
+    );
+  }
 }
 
 
