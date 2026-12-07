@@ -7,6 +7,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+const FlutterSecureStorage _credentialStorage = FlutterSecureStorage();
 import 'package:network_info_plus/network_info_plus.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -112,7 +115,6 @@ class _HomePageState extends State<HomePage> {
   String? _connectedSsid;
   bool _autoOpenAttempted = false;
   int _selectedTab = 0;
-  bool _bdixPageVisited = false;
   Timer? _homeRefreshTimer;
   bool? _internetAvailable;
   bool _refreshingHomeStatus = false;
@@ -127,7 +129,6 @@ class _HomePageState extends State<HomePage> {
     if (!mounted) return;
     setState(() {
       _selectedTab = index;
-      if (index == 2) _bdixPageVisited = true;
     });
   }
 
@@ -404,8 +405,14 @@ class _HomePageState extends State<HomePage> {
       _openingRouter = true;
     });
     try {
+      final username = await _credentialStorage.read(key: 'router_admin_username');
+      final password = await _credentialStorage.read(key: 'router_admin_password');
       await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => EmbeddedRouterPage(initialUri: uri),
+        builder: (_) => EmbeddedRouterPage(
+          initialUri: uri,
+          username: username ?? '',
+          password: password ?? '',
+        ),
       ));
     } catch (_) {
       if (mounted) _showMessage('Could not open the router admin page.');
@@ -653,7 +660,6 @@ class _HomePageState extends State<HomePage> {
             ),
           ),
           const SpeedTestPage(),
-          _bdixPageVisited ? const BdixTestPage() : const SizedBox.shrink(),
           const SettingsPage(),
               ],
             ),
@@ -701,11 +707,6 @@ class _HomePageState extends State<HomePage> {
               icon: Icon(Icons.speed_outlined, size: 22),
               selectedIcon: Icon(Icons.speed_rounded, size: 23),
               label: 'Speed Test',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.speed_outlined, size: 22),
-              selectedIcon: Icon(Icons.speed_rounded, size: 23),
-              label: 'BDIX Test',
             ),
             NavigationDestination(
               icon: Icon(Icons.settings_outlined, size: 22),
@@ -967,8 +968,73 @@ class _PingSparkline extends CustomPainter {
 
 
 
-class SettingsPage extends StatelessWidget {
+class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
+
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  final _usernameController = TextEditingController();
+  final _passwordController = TextEditingController();
+  bool _loadingCredentials = true;
+  bool _savingCredentials = false;
+  bool _showPassword = false;
+  bool _hasSavedCredentials = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCredentials();
+  }
+
+  Future<void> _loadCredentials() async {
+    try {
+      final username = await _credentialStorage.read(key: 'router_admin_username');
+      final password = await _credentialStorage.read(key: 'router_admin_password');
+      if (!mounted) return;
+      _usernameController.text = username ?? '';
+      _passwordController.text = password ?? '';
+      setState(() {
+        _hasSavedCredentials = (username ?? '').isNotEmpty || (password ?? '').isNotEmpty;
+        _loadingCredentials = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingCredentials = false);
+    }
+  }
+
+  Future<void> _saveCredentials() async {
+    if (_savingCredentials) return;
+    setState(() => _savingCredentials = true);
+    try {
+      final username = _usernameController.text.trim();
+      final password = _passwordController.text;
+      if (username.isEmpty && password.isEmpty) {
+        await _credentialStorage.delete(key: 'router_admin_username');
+        await _credentialStorage.delete(key: 'router_admin_password');
+        if (mounted) setState(() => _hasSavedCredentials = false);
+      } else {
+        await _credentialStorage.write(key: 'router_admin_username', value: username);
+        await _credentialStorage.write(key: 'router_admin_password', value: password);
+        if (mounted) setState(() => _hasSavedCredentials = true);
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Router login details saved securely on this device.')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not save credentials securely.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _savingCredentials = false);
+    }
+  }
 
   void _showAbout(BuildContext context) {
     showAboutDialog(
@@ -986,6 +1052,13 @@ class SettingsPage extends StatelessWidget {
         Text('Developed By Alif Sheikh'),
       ],
     );
+  }
+
+  @override
+  void dispose() {
+    _usernameController.dispose();
+    _passwordController.dispose();
+    super.dispose();
   }
 
   @override
@@ -1014,13 +1087,88 @@ class SettingsPage extends StatelessWidget {
                 children: [
                   Text('RouterX', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
                   SizedBox(height: 4),
-                  Text('Network tools, kept simple', style: TextStyle(fontSize: 12, color: Color(0xFF7B786F))),
+                  Text('Router access and network speed', style: TextStyle(fontSize: 12, color: Color(0xFF7B786F))),
                 ],
               )),
               const Icon(Icons.verified_rounded, color: Color(0xFFC49A3A)),
             ]),
           ),
           const SizedBox(height: 22),
+          const Padding(
+            padding: EdgeInsets.only(left: 4, bottom: 9),
+            child: Text('ROUTER LOGIN', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1.2, color: Color(0xFF8A806C))),
+          ),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Saved credentials', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                const SizedBox(height: 5),
+                Text('Save your router username and password. RouterX will try to fill them on the router login page. Login is never submitted automatically.',
+                  style: TextStyle(fontSize: 12, height: 1.45, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                const SizedBox(height: 14),
+                if (_loadingCredentials)
+                  const Center(child: Padding(
+                    padding: EdgeInsets.all(16),
+                    child: CircularProgressIndicator(),
+                  ))
+                else ...[
+                  TextField(
+                    controller: _usernameController,
+                    textInputAction: TextInputAction.next,
+                    autofillHints: const [AutofillHints.username],
+                    decoration: const InputDecoration(
+                      labelText: 'Username',
+                      prefixIcon: Icon(Icons.person_outline_rounded),
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _passwordController,
+                    obscureText: !_showPassword,
+                    autofillHints: const [AutofillHints.password],
+                    decoration: InputDecoration(
+                      labelText: 'Password',
+                      prefixIcon: const Icon(Icons.lock_outline_rounded),
+                      border: const OutlineInputBorder(),
+                      suffixIcon: IconButton(
+                        onPressed: () => setState(() => _showPassword = !_showPassword),
+                        icon: Icon(_showPassword ? Icons.visibility_off : Icons.visibility),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: _savingCredentials ? null : _saveCredentials,
+                      icon: _savingCredentials
+                          ? const SizedBox(width: 17, height: 17, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.save_rounded),
+                      label: Text(_savingCredentials ? 'Saving...' : 'Save credentials'),
+                    ),
+                  ),
+                  if (_hasSavedCredentials) ...[
+                    const SizedBox(height: 6),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: _savingCredentials ? null : () {
+                          _usernameController.clear();
+                          _passwordController.clear();
+                          _saveCredentials();
+                        },
+                        icon: const Icon(Icons.delete_outline_rounded),
+                        label: const Text('Remove saved credentials'),
+                      ),
+                    ),
+                  ],
+                ],
+              ]),
+            ),
+          ),
+          const SizedBox(height: 18),
           const Padding(
             padding: EdgeInsets.only(left: 4, bottom: 9),
             child: Text('PREFERENCES', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1.2, color: Color(0xFF8A806C))),
@@ -1276,248 +1424,6 @@ class _DeveloperFooter extends StatelessWidget {
       ),
     ),
   );
-}
-
-
-class BdixTestPage extends StatefulWidget {
-  const BdixTestPage({super.key});
-
-  @override
-  State<BdixTestPage> createState() => _BdixTestPageState();
-}
-
-class _BdixTestPageState extends State<BdixTestPage> {
-  WebViewController? _controller;
-  int _selectedMode = 0;
-  int _progress = 0;
-  bool _loading = true;
-  String? _error;
-  int _loadSequence = 0;
-
-  static final List<Uri> _testUris = [
-    Uri.parse('https://bdix.app/tools/bdix-speed-test'),
-    Uri.parse('https://bdix.app/tools/bdix-tester'),
-  ];
-
-  @override
-  void initState() {
-    super.initState();
-    _loadSelectedTest();
-  }
-
-  Future<void> _loadSelectedTest() async {
-    final sequence = ++_loadSequence;
-    final uri = _testUris[_selectedMode];
-    if (mounted) {
-      setState(() {
-        _loading = true;
-        _progress = 0;
-        _error = null;
-      });
-    }
-
-    final controller = WebViewController();
-    _controller = controller;
-    try {
-      await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
-      await controller.setBackgroundColor(Colors.white);
-      await controller.setNavigationDelegate(NavigationDelegate(
-        onProgress: (progress) {
-          if (mounted && sequence == _loadSequence) {
-            setState(() => _progress = progress);
-          }
-        },
-        onPageStarted: (_) {
-          if (!mounted || sequence != _loadSequence) return;
-          setState(() {
-            _loading = true;
-            _error = null;
-          });
-        },
-        onPageFinished: (_) {
-          if (!mounted || sequence != _loadSequence) return;
-          setState(() {
-            _loading = false;
-            _progress = 100;
-          });
-        },
-        onWebResourceError: (error) {
-          if (error.isForMainFrame != true || !mounted ||
-              sequence != _loadSequence) return;
-          setState(() {
-            _loading = false;
-            _error = 'BDIX test could not load. Check your connection and retry.';
-          });
-        },
-      ));
-      await controller.loadRequest(uri);
-    } catch (_) {
-      if (!mounted || sequence != _loadSequence) return;
-      setState(() {
-        _loading = false;
-        _error = 'Unable to start the BDIX test. Please retry.';
-      });
-    }
-  }
-
-  void _selectMode(int mode) {
-    if (mode == _selectedMode || !mounted) return;
-    setState(() => _selectedMode = mode);
-    _loadSelectedTest();
-  }
-
-  Future<void> _reload() => _loadSelectedTest();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isSpeedTest = _selectedMode == 0;
-    return SafeArea(
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF2E6C9),
-                        borderRadius: BorderRadius.circular(13),
-                      ),
-                      child: const Icon(Icons.hub_rounded, color: Color(0xFF9B741F)),
-                    ),
-                    const SizedBox(width: 11),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('BDIX NETWORK TEST', style: TextStyle(
-                            fontSize: 13, fontWeight: FontWeight.w900, letterSpacing: .6,
-                          )),
-                          const SizedBox(height: 3),
-                          Text(
-                            isSpeedTest
-                                ? 'Measure real download throughput to the test server.'
-                                : 'Check which listed BDIX servers your connection can reach.',
-                            style: const TextStyle(fontSize: 10, color: Color(0xFF858078)),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Reload test',
-                      onPressed: _reload,
-                      icon: const Icon(Icons.refresh_rounded),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: SegmentedButton<int>(
-                    segments: const [
-                      ButtonSegment<int>(
-                        value: 0,
-                        icon: Icon(Icons.speed_rounded),
-                        label: Text('Speed Test'),
-                      ),
-                      ButtonSegment<int>(
-                        value: 1,
-                        icon: Icon(Icons.dns_rounded),
-                        label: Text('Server Test'),
-                      ),
-                    ],
-                    selected: {_selectedMode},
-                    onSelectionChanged: (selection) => _selectMode(selection.first),
-                    showSelectedIcon: false,
-                  ),
-                ),
-                const SizedBox(height: 9),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: theme.brightness == Brightness.dark
-                        ? const Color(0xFF29271F)
-                        : const Color(0xFFFFF8E9),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Icon(Icons.info_outline_rounded,
-                        size: 16, color: Color(0xFF9B741F)),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          isSpeedTest
-                              ? 'This measures traffic to the selected test server. Results can vary with Wi-Fi, server load and ISP routing.'
-                              : 'Reachability is checked from this phone. Some private or ISP-local servers may only work on their own network; Failed does not always mean BDIX is unavailable.',
-                          style: const TextStyle(fontSize: 10, height: 1.35,
-                            color: Color(0xFF81745B)),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (_loading)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Column(
-                children: [
-                  LinearProgressIndicator(
-                    value: _progress > 0 ? _progress / 100 : null,
-                    minHeight: 2,
-                  ),
-                  const SizedBox(height: 4),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Text(
-                      _progress > 0 ? 'Loading $_progress%' : 'Connecting to test server...',
-                      style: TextStyle(fontSize: 9,
-                        color: theme.colorScheme.onSurfaceVariant),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          if (_error != null)
-            Expanded(
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.cloud_off_rounded, size: 42,
-                        color: Color(0xFFB66B58)),
-                      const SizedBox(height: 12),
-                      Text(_error!, textAlign: TextAlign.center),
-                      const SizedBox(height: 12),
-                      FilledButton.icon(
-                        onPressed: _reload,
-                        icon: const Icon(Icons.refresh_rounded),
-                        label: const Text('Retry'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            )
-          else if (_controller != null)
-            Expanded(child: WebViewWidget(controller: _controller!)),
-        ],
-      ),
-    );
-  }
 }
 
 
@@ -2443,8 +2349,10 @@ class _SpeedTestCancelled implements Exception {
 }
 
 class EmbeddedRouterPage extends StatefulWidget {
-  const EmbeddedRouterPage({super.key, required this.initialUri});
+  const EmbeddedRouterPage({super.key, required this.initialUri, this.username = '', this.password = ''});
   final Uri initialUri;
+  final String username;
+  final String password;
 
   @override
   State<EmbeddedRouterPage> createState() => _EmbeddedRouterPageState();
@@ -2476,6 +2384,8 @@ class _EmbeddedRouterPageState extends State<EmbeddedRouterPage> {
           }
         },
         onPageFinished: (url) async {
+          if (!mounted) return;
+          await _autoFillRouterLogin();
           if (!mounted) return;
           await Future<void>.delayed(const Duration(milliseconds: 1400));
           if (!mounted) return;
@@ -2515,6 +2425,43 @@ class _EmbeddedRouterPageState extends State<EmbeddedRouterPage> {
         },
       ));
     _initializeRouterConnection();
+  }
+
+  Future<void> _autoFillRouterLogin() async {
+    if (widget.username.isEmpty && widget.password.isEmpty) return;
+    final username = jsonEncode(widget.username);
+    final password = jsonEncode(widget.password);
+    const script = r"""
+      (() => {
+        const username = USERNAME_VALUE;
+        const password = PASSWORD_VALUE;
+        const fields = Array.from(document.querySelectorAll('input'));
+        const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+        const userField = fields.find(el => visible(el) && !el.disabled &&
+          (el.type === 'email' || el.type === 'text' || el.autocomplete === 'username' ||
+           /user|login|email|account/i.test((el.name || '') + ' ' + (el.id || '') + ' ' + (el.placeholder || ''))));
+        const passField = fields.find(el => visible(el) && !el.disabled &&
+          (el.type === 'password' || el.autocomplete === 'current-password'));
+        const setValue = (el, value) => {
+          if (!el || !value) return;
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+          setter.call(el, value);
+          el.dispatchEvent(new Event('input', {bubbles:true}));
+          el.dispatchEvent(new Event('change', {bubbles:true}));
+        };
+        setValue(userField, username);
+        setValue(passField, password);
+        return !!(userField || passField);
+      })();
+    """;
+    final safeScript = script
+        .replaceFirst('USERNAME_VALUE', username)
+        .replaceFirst('PASSWORD_VALUE', password);
+    try {
+      await _controller.runJavaScript(safeScript);
+    } catch (_) {
+      // Some router login pages block script access; credentials remain saved.
+    }
   }
 
   Future<void> _initializeRouterConnection() async {
