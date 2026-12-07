@@ -2587,11 +2587,11 @@ class _EmbeddedRouterPageState extends State<EmbeddedRouterPage> {
             height: 32,
             child: Center(
               child: Text(
-                'RouterX',
+                'RouterX · Developed By Alif Sheikh',
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
-                  letterSpacing: .4,
+                  letterSpacing: .3,
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ),
