@@ -15,7 +15,7 @@ void main() {
     await tester.pumpWidget(const RouterXApp(enableLivePingMonitor: false));
     // Complete the dashboard connectivity timeout before navigating away.
     await tester.pump(const Duration(seconds: 5));
-    await tester.tap(find.text('Speed'));
+    await tester.tap(find.text('Speed Test'));
     // The app has an indeterminate progress animation; avoid pumpAndSettle.
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
