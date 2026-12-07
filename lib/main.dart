@@ -1287,100 +1287,208 @@ class BdixTestPage extends StatefulWidget {
 }
 
 class _BdixTestPageState extends State<BdixTestPage> {
-  late final WebViewController _controller;
+  WebViewController? _controller;
+  int _selectedMode = 0;
+  int _progress = 0;
   bool _loading = true;
   String? _error;
+  int _loadSequence = 0;
 
-  static final Uri _testUri = Uri.parse('https://bdix.app/tools/bdix-speed-test');
+  static const List<Uri> _testUris = [
+    Uri.parse('https://bdix.app/tools/bdix-speed-test'),
+    Uri.parse('https://bdix.app/tools/bdix-tester'),
+  ];
 
   @override
   void initState() {
     super.initState();
-    _controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(ThemeData.light().scaffoldBackgroundColor)
-      ..setNavigationDelegate(NavigationDelegate(
+    _loadSelectedTest();
+  }
+
+  Future<void> _loadSelectedTest() async {
+    final sequence = ++_loadSequence;
+    final uri = _testUris[_selectedMode];
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _progress = 0;
+        _error = null;
+      });
+    }
+
+    final controller = WebViewController();
+    _controller = controller;
+    try {
+      await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
+      await controller.setBackgroundColor(Colors.white);
+      await controller.setNavigationDelegate(NavigationDelegate(
+        onProgress: (progress) {
+          if (mounted && sequence == _loadSequence) {
+            setState(() => _progress = progress);
+          }
+        },
         onPageStarted: (_) {
-          if (!mounted) return;
+          if (!mounted || sequence != _loadSequence) return;
           setState(() {
             _loading = true;
             _error = null;
           });
         },
         onPageFinished: (_) {
-          if (mounted) setState(() => _loading = false);
-        },
-        onWebResourceError: (error) {
-          if (error.isForMainFrame != true || !mounted) return;
+          if (!mounted || sequence != _loadSequence) return;
           setState(() {
             _loading = false;
-            _error = 'BDIX test page could not load. Check your internet connection and retry.';
+            _progress = 100;
           });
         },
-      ))
-      ..loadRequest(_testUri);
+        onWebResourceError: (error) {
+          if (error.isForMainFrame != true || !mounted ||
+              sequence != _loadSequence) return;
+          setState(() {
+            _loading = false;
+            _error = 'BDIX test could not load. Check your connection and retry.';
+          });
+        },
+      ));
+      await controller.loadRequest(uri);
+    } catch (_) {
+      if (!mounted || sequence != _loadSequence) return;
+      setState(() {
+        _loading = false;
+        _error = 'Unable to start the BDIX test. Please retry.';
+      });
+    }
   }
 
-  Future<void> _reload() async {
-    if (!mounted) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    await _controller.loadRequest(_testUri);
+  void _selectMode(int mode) {
+    if (mode == _selectedMode || !mounted) return;
+    setState(() => _selectedMode = mode);
+    _loadSelectedTest();
   }
+
+  Future<void> _reload() => _loadSelectedTest();
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isSpeedTest = _selectedMode == 0;
     return SafeArea(
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surface,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: theme.dividerColor),
-              ),
-              child: Row(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF2E6C9),
+                        borderRadius: BorderRadius.circular(13),
+                      ),
+                      child: const Icon(Icons.hub_rounded, color: Color(0xFF9B741F)),
+                    ),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('BDIX NETWORK TEST', style: TextStyle(
+                            fontSize: 13, fontWeight: FontWeight.w900, letterSpacing: .6,
+                          )),
+                          const SizedBox(height: 3),
+                          Text(
+                            isSpeedTest
+                                ? 'Measure real download throughput to the test server.'
+                                : 'Check which listed BDIX servers your connection can reach.',
+                            style: const TextStyle(fontSize: 10, color: Color(0xFF858078)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Reload test',
+                      onPressed: _reload,
+                      icon: const Icon(Icons.refresh_rounded),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<int>(
+                    segments: const [
+                      ButtonSegment<int>(
+                        value: 0,
+                        icon: Icon(Icons.speed_rounded),
+                        label: Text('Speed Test'),
+                      ),
+                      ButtonSegment<int>(
+                        value: 1,
+                        icon: Icon(Icons.dns_rounded),
+                        label: Text('Server Test'),
+                      ),
+                    ],
+                    selected: {_selectedMode},
+                    onSelectionChanged: (selection) => _selectMode(selection.first),
+                    showSelectedIcon: false,
+                  ),
+                ),
+                const SizedBox(height: 9),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: theme.brightness == Brightness.dark
+                        ? const Color(0xFF29271F)
+                        : const Color(0xFFFFF8E9),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.info_outline_rounded,
+                        size: 16, color: Color(0xFF9B741F)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          isSpeedTest
+                              ? 'This measures traffic to the selected test server. Results can vary with Wi-Fi, server load and ISP routing.'
+                              : 'Reachability is checked from this phone. Some private or ISP-local servers may only work on their own network; Failed does not always mean BDIX is unavailable.',
+                          style: const TextStyle(fontSize: 10, height: 1.35,
+                            color: Color(0xFF81745B)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_loading)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Column(
                 children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF2E6C9),
-                      borderRadius: BorderRadius.circular(13),
-                    ),
-                    child: const Icon(Icons.hub_rounded, color: Color(0xFF9B741F)),
+                  LinearProgressIndicator(
+                    value: _progress > 0 ? _progress / 100 : null,
+                    minHeight: 2,
                   ),
-                  const SizedBox(width: 11),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('BDIX SPEED TEST', style: TextStyle(
-                          fontSize: 13, fontWeight: FontWeight.w900, letterSpacing: .6,
-                        )),
-                        SizedBox(height: 3),
-                        Text('Measures download speed and latency to a BDIX test server.',
-                          style: TextStyle(fontSize: 11, color: Color(0xFF858078))),
-                      ],
+                  const SizedBox(height: 4),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      _progress > 0 ? 'Loading $_progress%' : 'Connecting to test server...',
+                      style: TextStyle(fontSize: 9,
+                        color: theme.colorScheme.onSurfaceVariant),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: 'Reload BDIX test',
-                    onPressed: _reload,
-                    icon: const Icon(Icons.refresh_rounded),
                   ),
                 ],
               ),
             ),
-          ),
-          if (_loading) const LinearProgressIndicator(minHeight: 2),
           if (_error != null)
             Expanded(
               child: Center(
@@ -1389,7 +1497,8 @@ class _BdixTestPageState extends State<BdixTestPage> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.cloud_off_rounded, size: 42, color: Color(0xFFB66B58)),
+                      const Icon(Icons.cloud_off_rounded, size: 42,
+                        color: Color(0xFFB66B58)),
                       const SizedBox(height: 12),
                       Text(_error!, textAlign: TextAlign.center),
                       const SizedBox(height: 12),
@@ -1403,8 +1512,8 @@ class _BdixTestPageState extends State<BdixTestPage> {
                 ),
               ),
             )
-          else
-            Expanded(child: WebViewWidget(controller: _controller)),
+          else if (_controller != null)
+            Expanded(child: WebViewWidget(controller: _controller!)),
         ],
       ),
     );
