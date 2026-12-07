@@ -116,6 +116,8 @@ class _HomePageState extends State<HomePage> {
   String? _connectedSsid;
   bool _autoOpenAttempted = false;
   bool _wifiPermissionPrompted = false;
+  bool _wifiPermissionGranted = false;
+  bool? _locationServicesEnabled;
   int _selectedTab = 0;
   Timer? _homeRefreshTimer;
   bool? _internetAvailable;
@@ -345,15 +347,31 @@ class _HomePageState extends State<HomePage> {
         return;
       }
       // Android requires a runtime permission before exposing the connected SSID.
-      var canReadSsid = false;
-      if (!_wifiPermissionPrompted) {
+      if (!_wifiPermissionPrompted || showMessage) {
         _wifiPermissionPrompted = true;
         try {
-          canReadSsid = await const MethodChannel('routerx/settings')
+          _wifiPermissionGranted = await const MethodChannel('routerx/settings')
               .invokeMethod<bool>('requestWifiPermissions') ?? false;
         } catch (_) {
-          canReadSsid = false;
+          _wifiPermissionGranted = false;
         }
+      }
+      var canReadSsid = _wifiPermissionGranted;
+      if (canReadSsid) {
+        try {
+          _locationServicesEnabled = await const MethodChannel('routerx/settings')
+              .invokeMethod<bool>('isLocationEnabled') ?? false;
+          canReadSsid = _locationServicesEnabled == true;
+        } catch (_) {
+          _locationServicesEnabled = null;
+        }
+      } else {
+        _locationServicesEnabled = null;
+      }
+      if (!canReadSsid && showMessage) {
+        _showMessage(_wifiPermissionGranted
+            ? 'Turn on Location Services to read the connected Wi-Fi name.'
+            : 'Allow Location permission to read the connected Wi-Fi name.');
       }
       // A Wi-Fi gateway is the local router. Internet access is not required.
       final info = NetworkInfo();
@@ -575,7 +593,7 @@ class _HomePageState extends State<HomePage> {
                         Text(_routerController.text, style: const TextStyle(fontSize: 11, color: Color(0xFF52665C))),
                       ]),
                       const SizedBox(height: 5),
-                      Text(_connectedSsid == null ? 'Connected Wi-Fi: SSID unavailable' : 'Connected Wi-Fi: $_connectedSsid', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Color(0xFF52665C), fontWeight: FontWeight.w700)),
+                      Text(_connectedSsid == null ? (_wifiPermissionGranted && _locationServicesEnabled == false ? 'Connected Wi-Fi: enable Location Services' : 'Connected Wi-Fi: SSID unavailable — allow Location permission') : 'Connected Wi-Fi: $_connectedSsid', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Color(0xFF52665C), fontWeight: FontWeight.w700)),
                       const SizedBox(height: 12),
                       SizedBox(
                         width: double.infinity,
