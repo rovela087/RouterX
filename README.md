@@ -25,3 +25,6 @@ The APK is an unsigned release build suitable for testing. Play Store distributi
 ## Important compatibility note
 
 RouterX cannot guarantee identical controls for every router. Device lists, Wi-Fi changes, client blocking, bandwidth controls, and reboot depend on the router's supported local admin interface, API, firmware, and network permissions. Only manage routers you own or are authorized to administer.
+
+
+Project source migrated to this repository.
