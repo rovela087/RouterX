@@ -1,30 +1,32 @@
 # RouterX
 
-RouterX is an Android router-administration companion app built with Flutter and Dart.
+RouterX is an Android companion app for router administration and network diagnostics.
 
-## Current starter features
+<p align="center">
+  <a href="https://github.com/rovela087/RouterX/releases/latest/download/RouterX.apk">
+    <img src="https://img.shields.io/badge/Download-APK-black?style=for-the-badge&logo=android&logoColor=white" alt="Download RouterX APK">
+  </a>
+  <a href="https://github.com/rovela087/RouterX/releases/latest/download/RouterX.zip">
+    <img src="https://img.shields.io/badge/Download-ZIP-D4AF37?style=for-the-badge&logo=zip&logoColor=black" alt="Download RouterX ZIP">
+  </a>
+</p>
 
-- Modern dark dashboard
-- Editable router admin address
-- Router administration entry point placeholder
-- Quick-tool cards for connected devices, Wi-Fi settings, speed test, and network security
-- Clear notice that router controls depend on model and manufacturer support
+**One tap APK download:** [RouterX.apk](https://github.com/rovela087/RouterX/releases/latest/download/RouterX.apk)
 
-## Build with GitHub Actions
+## Latest release
+
+The links above always point to the files attached to the latest published GitHub Release. Each successful Android build publishes or refreshes these release assets automatically.
+
+## Build and checks
 
 Every push to `main`, or a manual run from the Actions tab, triggers the Android build workflow.
 
-1. Open the **Actions** tab.
-2. Select **Build RouterX APK**.
-3. Choose **Run workflow** if needed.
-4. Open the completed workflow run.
-5. Download the `RouterX-android-apk` artifact.
+The workflow runs Flutter dependency installation, static analysis, tests, and a release APK build for ARM64 and ARMv7 Android devices. It then packages `RouterX.apk` and `RouterX.zip` and publishes both to the latest release.
 
-The APK is an unsigned release build suitable for testing. Play Store distribution requires a properly signed Android App Bundle.
+[View GitHub Actions](https://github.com/rovela087/RouterX/actions)
 
-## Important compatibility note
+## Compatibility and responsible use
 
-RouterX cannot guarantee identical controls for every router. Device lists, Wi-Fi changes, client blocking, bandwidth controls, and reboot depend on the router's supported local admin interface, API, firmware, and network permissions. Only manage routers you own or are authorized to administer.
+Router administration features depend on the router model, firmware, local admin interface, and network permissions. Only access routers you own or are authorized to administer.
 
-
-Project source migrated to this repository.
+The APK is a release build for testing. Confirm app compatibility on your device before wider distribution.
