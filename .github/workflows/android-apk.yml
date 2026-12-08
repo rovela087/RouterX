@@ -1,5 +1,4 @@
 # Automatically build RouterX whenever code is pushed to main; keep manual rebuild available too.
-# This commit also verifies the push-triggered build path.
 name: Build RouterX APK
 
 on:
@@ -9,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: routerx-main-build
@@ -47,7 +46,6 @@ jobs:
           from pathlib import Path
           sizes = {'mdpi':48,'hdpi':72,'xhdpi':96,'xxhdpi':144,'xxxhdpi':192}
           source = Path('assets/routerx-icon.svg').read_bytes()
-          # Remove Flutter's default adaptive icon so Android uses these branded mipmap PNGs.
           Path('android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml').unlink(missing_ok=True)
           for density, size in sizes.items():
               data = cairosvg.svg2png(bytestring=source, output_width=size, output_height=size)
@@ -67,7 +65,6 @@ jobs:
           if count == 0:
               s = s.replace('<application', '<application android:label="RouterX"', 1)
           p.write_text(s)
-          print('Launcher app label set to RouterX')
           PY
 
       - name: Register native Wi-Fi Settings shortcut
@@ -75,7 +72,6 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import re
-
           candidates = list(Path('android/app/src/main/kotlin').rglob('MainActivity.kt'))
           if not candidates:
               raise SystemExit('Generated Flutter MainActivity.kt not found')
@@ -104,21 +100,12 @@ jobs:
           class MainActivity : FlutterActivity() {
               private var pendingWifiPermissionResult: MethodChannel.Result? = null
               private val wifiPermissionRequestCode = 7142
-
               private fun hasWifiReadPermissions(): Boolean {
-                  val locationGranted = ContextCompat.checkSelfPermission(
-                      this, Manifest.permission.ACCESS_FINE_LOCATION
-                  ) == PackageManager.PERMISSION_GRANTED
-                  val nearbyGranted = Build.VERSION.SDK_INT < 33 ||
-                      ContextCompat.checkSelfPermission(
-                          this, Manifest.permission.NEARBY_WIFI_DEVICES
-                      ) == PackageManager.PERMISSION_GRANTED
+                  val locationGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                  val nearbyGranted = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(this, Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
                   return locationGranted && nearbyGranted
               }
-
-              override fun onRequestPermissionsResult(
-                  requestCode: Int, permissions: Array<out String>, grantResults: IntArray
-              ) {
+              override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
                   super.onRequestPermissionsResult(requestCode, permissions, grantResults)
                   if (requestCode == wifiPermissionRequestCode) {
                       val result = pendingWifiPermissionResult
@@ -126,81 +113,47 @@ jobs:
                       result?.success(hasWifiReadPermissions())
                   }
               }
-
               override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
                   super.configureFlutterEngine(flutterEngine)
-                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "routerx/settings")
-                      .setMethodCallHandler { call, result ->
-                          when (call.method) {
-                              "openWifiSettings" -> {
-                                  try {
-                                      startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
-                                      result.success(true)
-                                  } catch (error: Exception) {
-                                      result.error("WIFI_SETTINGS_ERROR", error.message, null)
-                                  }
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "routerx/settings").setMethodCallHandler { call, result ->
+                      when (call.method) {
+                          "openWifiSettings" -> try { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)); result.success(true) } catch (error: Exception) { result.error("WIFI_SETTINGS_ERROR", error.message, null) }
+                          "openLocationSettings" -> try { startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)); result.success(true) } catch (error: Exception) { result.error("LOCATION_SETTINGS_ERROR", error.message, null) }
+                          "requestWifiPermissions" -> {
+                              if (hasWifiReadPermissions()) result.success(true)
+                              else if (pendingWifiPermissionResult != null) result.error("PERMISSION_PENDING", "Wi-Fi permission request is already active", null)
+                              else {
+                                  pendingWifiPermissionResult = result
+                                  val requested = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION)
+                                  if (Build.VERSION.SDK_INT >= 33) requested.add(Manifest.permission.NEARBY_WIFI_DEVICES)
+                                  ActivityCompat.requestPermissions(this, requested.toTypedArray(), wifiPermissionRequestCode)
                               }
-                              "openLocationSettings" -> {
-                                  try {
-                                      startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
-                                      result.success(true)
-                                  } catch (error: Exception) {
-                                      result.error("LOCATION_SETTINGS_ERROR", error.message, null)
-                                  }
-                              }
-                              "requestWifiPermissions" -> {
-                                  if (hasWifiReadPermissions()) {
-                                      result.success(true)
-                                  } else if (pendingWifiPermissionResult != null) {
-                                      result.error("PERMISSION_PENDING", "Wi-Fi permission request is already active", null)
-                                  } else {
-                                      pendingWifiPermissionResult = result
-                                      val requested = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION)
-                                      if (Build.VERSION.SDK_INT >= 33) {
-                                          requested.add(Manifest.permission.NEARBY_WIFI_DEVICES)
-                                      }
-                                      ActivityCompat.requestPermissions(
-                                          this, requested.toTypedArray(), wifiPermissionRequestCode
-                                      )
-                                  }
-                              }
-                              "isLocationEnabled" -> {
-                                  val manager = getSystemService(LOCATION_SERVICE) as LocationManager
-                                  result.success(if (Build.VERSION.SDK_INT >= 28) manager.isLocationEnabled else
-                                      manager.isProviderEnabled(LocationManager.GPS_PROVIDER) ||
-                                      manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER))
-                              }
-                              "isWifiConnected" -> {
-                                  val manager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
-                                  result.success(manager.allNetworks.any { network ->
-                                      manager.getNetworkCapabilities(network)
-                                          ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-                                  })
-                              }
-                              "bindToWifi" -> {
-                                  val manager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
-                                  val wifiNetwork = manager.allNetworks.firstOrNull { network ->
-                                      manager.getNetworkCapabilities(network)
-                                          ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-                                  }
-                                  result.success(wifiNetwork != null && manager.bindProcessToNetwork(wifiNetwork))
-                              }
-                              "unbindWifi" -> {
-                                  val manager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
-                                  result.success(manager.bindProcessToNetwork(null))
-                              }
-                              "getWifiSignalRssi" -> {
-                                  try {
-                                      val wifiManager = applicationContext.getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager
-                                      val rssi = wifiManager.connectionInfo.rssi
-                                      result.success(if (rssi in -126..0) rssi else null)
-                                  } catch (_: Throwable) {
-                                      result.success(null)
-                                  }
-                              }
-                              else -> result.notImplemented()
                           }
+                          "isLocationEnabled" -> {
+                              val manager = getSystemService(LOCATION_SERVICE) as LocationManager
+                              result.success(if (Build.VERSION.SDK_INT >= 28) manager.isLocationEnabled else manager.isProviderEnabled(LocationManager.GPS_PROVIDER) || manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER))
+                          }
+                          "isWifiConnected" -> {
+                              val manager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+                              result.success(manager.allNetworks.any { network -> manager.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true })
+                          }
+                          "bindToWifi" -> {
+                              val manager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+                              val wifiNetwork = manager.allNetworks.firstOrNull { network -> manager.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
+                              result.success(wifiNetwork != null && manager.bindProcessToNetwork(wifiNetwork))
+                          }
+                          "unbindWifi" -> {
+                              val manager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+                              result.success(manager.bindProcessToNetwork(null))
+                          }
+                          "getWifiSignalRssi" -> try {
+                              val wifiManager = applicationContext.getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager
+                              val rssi = wifiManager.connectionInfo.rssi
+                              result.success(if (rssi in -126..0) rssi else null)
+                          } catch (_: Throwable) { result.success(null) }
+                          else -> result.notImplemented()
                       }
+                  }
               }
           }
           '''.replace('__PACKAGE__', package))
@@ -220,24 +173,18 @@ jobs:
           if p.suffix == '.kts':
               s += """
           
-          // Work around an Android Lint crash in the hosted toolchain.
           subprojects {
               tasks.configureEach {
-                  if (name.startsWith("lintVital")) {
-                      enabled = false
-                  }
+                  if (name.startsWith("lintVital")) enabled = false
               }
           }
           """
           else:
               s += """
           
-          // Work around an Android Lint crash in the hosted toolchain.
           subprojects {
               tasks.configureEach {
-                  if (name.startsWith('lintVital')) {
-                      enabled = false
-                  }
+                  if (name.startsWith('lintVital')) enabled = false
               }
           }
           """
@@ -260,12 +207,10 @@ jobs:
               '    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" />',
           ]
           for permission in permissions:
-              if permission not in s:
-                  s = s.replace('<application', permission + '\n    <application', 1)
+              if permission not in s: s = s.replace('<application', permission + '\n    <application', 1)
           if 'android:usesCleartextTraffic=' not in s:
               s = s.replace('<application', '<application android:usesCleartextTraffic="true"', 1)
           p.write_text(s)
-          print(s)
           PY
 
       - name: Install dependencies
@@ -295,7 +240,20 @@ jobs:
           echo "- RouterX.apk (ARM64 + ARMv7): $apk_size" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "- RouterX.zip: $zip_size" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload RouterX APK and ZIP
+      - name: Publish APK and ZIP to latest GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd build/app/outputs/flutter-apk
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest RouterX.apk RouterX.zip --clobber
+          else
+            gh release create latest RouterX.apk RouterX.zip \
+              --title "RouterX Latest Release" \
+              --notes "Latest RouterX Android APK and ZIP. Download RouterX.apk for direct installation."
+          fi
+
+      - name: Upload RouterX APK and ZIP as workflow artifacts
         uses: actions/upload-artifact@v4
         with:
           name: RouterX-Android-Files
